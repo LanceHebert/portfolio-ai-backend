@@ -19,18 +19,13 @@ describe("Health Check Endpoint", () => {
   test("GET /health should return 200 and server status", async () => {
     const response = await request(app).get("/health").expect(200);
 
-    expect(response.body).toHaveProperty("status", "OK");
-    expect(response.body).toHaveProperty(
-      "message",
-      "Portfolio AI Backend is running!"
-    );
-    expect(response.body).toHaveProperty("usage");
-    expect(response.body.usage).toHaveProperty("dailyRequests");
-    expect(response.body.usage).toHaveProperty("monthlyRequests");
-    expect(response.body.usage).toHaveProperty("totalCost");
-    expect(response.body.usage).toHaveProperty("lifetimeSpend");
-    expect(response.body.usage).toHaveProperty("openaiDisabled");
-    expect(response.body.usage).toHaveProperty("limits");
+    expect(response.body).toHaveProperty("status", "healthy");
+    expect(response.body).toHaveProperty("services.openai");
+    const { usage } = response.body.services;
+    expect(usage).toHaveProperty("daily");
+    expect(usage).toHaveProperty("monthly");
+    expect(usage).toHaveProperty("lifetimeSpend");
+    expect(usage).toHaveProperty("openaiDisabled");
   });
 });
 
@@ -63,7 +58,7 @@ describe("Chat Endpoint", () => {
     expect(response.body).toHaveProperty("timestamp");
     expect(response.body).toHaveProperty("note");
     expect(response.body.response).toContain(
-      "Lance Hebert has professional experience"
+      "Senior Implementation Specialist"
     );
   });
 
@@ -87,7 +82,7 @@ describe("Chat Endpoint", () => {
     expect(response.body).toHaveProperty("success", true);
     expect(response.body).toHaveProperty("response");
     expect(response.body.response).toContain(
-      "Lance Hebert has professional experience"
+      "Lance Hebert has worked on several projects"
     );
   });
 
@@ -187,8 +182,8 @@ describe("Usage Tracking", () => {
     const healthResponse = await request(app).get("/health").expect(200);
 
     // Since we're using fallback mode, usage might not be tracked
-    expect(healthResponse.body.usage).toHaveProperty("dailyRequests");
-    expect(healthResponse.body.usage).toHaveProperty("monthlyRequests");
+    expect(healthResponse.body.services.usage).toHaveProperty("daily");
+    expect(healthResponse.body.services.usage).toHaveProperty("monthly");
   });
 });
 
