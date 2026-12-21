@@ -244,3 +244,57 @@ describe("Response Format", () => {
     expect(new Date(response.body.timestamp)).toBeInstanceOf(Date);
   });
 });
+
+describe("OpenAI replies", () => {
+  let aiApp;
+  const originalKey = process.env.OPENAI_API_KEY;
+
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = "test-api-key";
+    jest.isolateModules(() => {
+      aiApp = require("./server");
+    });
+  });
+
+  afterAll(() => {
+    process.env.OPENAI_API_KEY = originalKey;
+  });
+
+  test("returns the AI reply and tracks its real cost", async () => {
+    let sent;
+    nock("https://api.openai.com")
+      .post("/v1/chat/completions", (body) => {
+        sent = body;
+        return true;
+      })
+      .reply(200, {
+        choices: [{ message: { content: "AI says hello" } }],
+        usage: { prompt_tokens: 2000, completion_tokens: 400 },
+      });
+
+    const chat = await request(aiApp)
+      .post("/api/chat")
+      .send({ message: "Hi there" })
+      .expect(200);
+    expect(chat.body.response).toBe("AI says hello");
+    expect(sent.max_completion_tokens).toBe(500);
+    expect(sent).not.toHaveProperty("max_tokens");
+    expect(sent).not.toHaveProperty("temperature");
+
+    const health = await request(aiApp).get("/health");
+    expect(health.body.services.usage.daily).toBe(1);
+    expect(health.body.services.usage.lifetimeSpend).toBeCloseTo(0.0004, 8);
+  });
+
+  test("uses a built-in answer when OpenAI rejects the request", async () => {
+    nock("https://api.openai.com")
+      .post("/v1/chat/completions")
+      .reply(404, { error: { code: "model_not_found" } });
+
+    const chat = await request(aiApp)
+      .post("/api/chat")
+      .send({ message: "What are his skills?" })
+      .expect(200);
+    expect(chat.body.note).toBe("Using fallback response (OpenAI failed)");
+  });
+});

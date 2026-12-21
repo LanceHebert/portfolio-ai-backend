@@ -70,15 +70,17 @@ app.use(express.json({ limit: "10mb" })); // Limit request body size
 
 // OpenAI Configuration
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
-const OPENAI_MODEL = "gpt-3.5-turbo"; // Cheapest model
+const OPENAI_MODEL = "gpt-6-luna"; // Cheapest current model
 
 // Usage Limits (Conservative estimates for $5 credit)
 const USAGE_LIMITS = {
   DAILY_REQUESTS: 50, // Conservative daily limit
   MONTHLY_REQUESTS: 1000, // Conservative monthly limit
   MAX_TOKENS_PER_REQUEST: 500, // Limit response length
-  COST_PER_1K_TOKENS: 0.002, // GPT-3.5-turbo cost
-  MAX_MONTHLY_COST: 4.5, // Leave $0.50 buffer
+  INPUT_COST_PER_1M_TOKENS: 0.1, // gpt-6-luna input price
+  OUTPUT_COST_PER_1M_TOKENS: 0.5, // gpt-6-luna output price
+  ESTIMATED_COST_PER_REQUEST: 0.001, // Rounded up from a full-length reply
+  MAX_MONTHLY_COST: 1, // Prepaid credit should last; no top-ups planned
   LIFETIME_SPEND_LIMIT: 4.0, // Switch to fallback mode at $4, leaving $1 buffer
 };
 
@@ -141,7 +143,7 @@ function canMakeOpenAIRequest() {
 
   // Check cost limit (conservative estimate)
   const estimatedMonthlyCost =
-    usageStats.totalCost + USAGE_LIMITS.COST_PER_1K_TOKENS * 0.5; // Estimate 500 tokens per request
+    usageStats.totalCost + USAGE_LIMITS.ESTIMATED_COST_PER_REQUEST;
   if (estimatedMonthlyCost >= USAGE_LIMITS.MAX_MONTHLY_COST) {
     logger.info("Monthly cost limit reached");
     return false;
@@ -151,12 +153,14 @@ function canMakeOpenAIRequest() {
 }
 
 // Update usage stats
-function updateUsageStats(tokensUsed) {
+function updateUsageStats({ prompt_tokens = 0, completion_tokens = 0 }) {
   usageStats.dailyRequests++;
   usageStats.monthlyRequests++;
 
-  // Calculate cost (rough estimate)
-  const cost = (tokensUsed / 1000) * USAGE_LIMITS.COST_PER_1K_TOKENS;
+  const cost =
+    (prompt_tokens * USAGE_LIMITS.INPUT_COST_PER_1M_TOKENS +
+      completion_tokens * USAGE_LIMITS.OUTPUT_COST_PER_1M_TOKENS) /
+    1e6;
   usageStats.totalCost += cost;
   usageStats.lifetimeSpend += cost; // Track lifetime spending
 
@@ -331,7 +335,7 @@ EDUCATION:
 TECHNICAL PROJECTS:
 
 AI-Powered Portfolio Chatbot
-- Developed an intelligent AI chatbot integrated into his portfolio website using OpenAI GPT-3.5-turbo API
+- Developed an intelligent AI chatbot integrated into his portfolio website using the OpenAI API
 - Implemented cost-effective architecture with fallback responses and strict spending limits ($4 lifetime budget)
 - Built with React frontend, Node.js/Express backend, deployed on Railway with comprehensive usage tracking
 - Features include smart conversation flow, 40+ trigger phrases for detailed responses, and bulletproof cost protection
@@ -369,7 +373,7 @@ const FALLBACK_RESPONSES = {
   experience:
     "Lance Hebert has extensive professional experience:\n\nAlayaCare (Mar 2026-Present)\n- Senior Implementation Specialist: Configures the home care platform for US agencies, leads implementations from discovery through go-live, develops training materials\n\nVOGLIO Marketing (2022-2025)\n- Implementation and Workflow Configuration Specialist (Web Developer II) (May-Jul 2025): WCAG 2.1 AA accessibility expert, Contentful CMS workflows, mentored 2 developers, improved PageSpeed scores by 40 points\n- Web Developer (Aug 2022-May 2025): Built custom websites for $700M+ revenue clients, A/B testing, cross-functional collaboration, technical support\n\nHealthcare Background (2015-2020)\n- Physical Therapist at multiple healthcare organizations including Assured Home Healthcare, Signature Healthcare, Harvard Partners Health, ATI Physical Therapy\n- Extensive experience in home health, geriatric care, clinical management, and multi-disciplinary collaboration\n- Doctor of Physical Therapy from University of Texas Medical Branch (2012-2015)\n\nEducation: Flatiron School Software Engineer Certification (2021-2022), Google Project Management Certificate (2025)\n\nWhat would you like to know about his experience?",
   projects:
-    "Lance Hebert has worked on several projects:\n\nAI-Powered Portfolio Chatbot (Current)\n- Built an intelligent chatbot using OpenAI GPT-3.5-turbo\n- Implemented cost-effective architecture with Railway deployment\n- Features anti-hallucination measures and usage tracking\n- Personalized to Lance's professional information\n\nAd Skipping Browser Extension for YouTube\n- Engineered Chrome extension using JavaScript and Chrome Extensions API\n- Published to Chrome Web Store with over 6000+ impressions and 21 active users\n- Features 15× ad speed-up and playback controls\n\nBootcamp Projects:\n- Physical Therapy Exercise Injury Prevention App: Ruby/PostgreSQL with charts and responsive design\n- Dungeons and Dragons Character Builder: React with authentication and randomization\n- Podcast Recommending App: Spotify API integration with React Bootstrap\n\nWhat project would you like to learn more about?",
+    "Lance Hebert has worked on several projects:\n\nAI-Powered Portfolio Chatbot (Current)\n- Built an intelligent chatbot using the OpenAI API\n- Implemented cost-effective architecture with Railway deployment\n- Features anti-hallucination measures and usage tracking\n- Personalized to Lance's professional information\n\nAd Skipping Browser Extension for YouTube\n- Engineered Chrome extension using JavaScript and Chrome Extensions API\n- Published to Chrome Web Store with over 6000+ impressions and 21 active users\n- Features 15× ad speed-up and playback controls\n\nBootcamp Projects:\n- Physical Therapy Exercise Injury Prevention App: Ruby/PostgreSQL with charts and responsive design\n- Dungeons and Dragons Character Builder: React with authentication and randomization\n- Podcast Recommending App: Spotify API integration with React Bootstrap\n\nWhat project would you like to learn more about?",
   contact:
     "You can connect with Lance through:\n\n- Email: LSUHEBERT@gmail.com\n- Phone: 281-703-1477\n- LinkedIn: linkedin.com/in/Lance-Hebert\n- GitHub: github.com/lancehebert\n- Website: www.lance-hebert.com\n\nHe's always excited to discuss new opportunities!",
   default:
@@ -406,11 +410,8 @@ async function callOpenAI(message) {
             content: message,
           },
         ],
-        max_tokens: USAGE_LIMITS.MAX_TOKENS_PER_REQUEST,
-        temperature: 0.3, // Lower temperature for more conservative responses
-        top_p: 0.9, // Slightly more focused sampling
-        frequency_penalty: 0.1, // Reduce repetition
-        presence_penalty: 0.1, // Encourage staying on topic
+        max_completion_tokens: USAGE_LIMITS.MAX_TOKENS_PER_REQUEST,
+        reasoning_effort: "none", // Keep replies fast and cheap
       },
       {
         headers: {
@@ -422,13 +423,18 @@ async function callOpenAI(message) {
     );
 
     // Update usage stats with actual token usage
-    const tokensUsed = response.data.usage.total_tokens;
-    updateUsageStats(tokensUsed);
+    updateUsageStats(response.data.usage);
 
-    return response.data.choices[0].message.content;
+    const reply = response.data.choices[0].message.content;
+    if (!reply) {
+      throw new Error("OpenAI returned an empty reply");
+    }
+    return reply;
   } catch (error) {
     logger.error("OpenAI API error:", {
       error: error.message,
+      status: error.response?.status,
+      code: error.response?.data?.error?.code,
       stack: error.stack,
     });
     throw error;
@@ -501,7 +507,7 @@ app.post(
         try {
           const openaiResponse = await callOpenAI(message);
           response = openaiResponse;
-          note = "Using OpenAI GPT-3.5-turbo (default mode)";
+          note = "Using OpenAI (default mode)";
         } catch (openaiError) {
           logger.error("OpenAI failed, using fallback", {
             error: openaiError.message,
@@ -639,7 +645,7 @@ app.post(
                 // User provided specific details, use OpenAI
                 const openaiResponse = await callOpenAI(message);
                 response = openaiResponse;
-                note = "Using OpenAI GPT-3.5-turbo (detailed response)";
+                note = "Using OpenAI (detailed response)";
               }
             } catch (openaiError) {
               logger.error("OpenAI failed, keeping fallback", {
