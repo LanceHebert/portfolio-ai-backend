@@ -4,7 +4,7 @@ Backend API for Lance Hebert's portfolio AI chatbot, providing intelligent respo
 
 ## Features
 
-- **AI-Powered Chat**: OpenAI integration with fallback responses
+- **Chat**: Built-in answers by default, with optional OpenAI replies (set `ENABLE_OPENAI=true`)
 - **Cost Control**: Sophisticated usage tracking and spending limits ($4 lifetime limit)
 - **Anti-Hallucination**: Strict context adherence and parameter tuning
 - **Performance Monitoring**: Health check endpoint with usage statistics

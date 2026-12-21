@@ -71,6 +71,9 @@ app.use(express.json({ limit: "10mb" })); // Limit request body size
 
 // OpenAI Configuration
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+// Off by default so the chatbot costs nothing. To bring AI replies back, add
+// OpenAI credit and set ENABLE_OPENAI=true in Railway.
+const OPENAI_ENABLED = process.env.ENABLE_OPENAI === "true";
 const OPENAI_MODEL = "gpt-6-luna"; // Cheapest current model
 
 // Usage Limits (Conservative estimates for $5 credit)
@@ -377,6 +380,20 @@ const FALLBACK_RESPONSES = {
     "Lance Hebert has worked on several projects:\n\nAI-Powered Portfolio Chatbot (Current)\n- Built an intelligent chatbot using the OpenAI API\n- Implemented cost-effective architecture with Railway deployment\n- Features anti-hallucination measures and usage tracking\n- Personalized to Lance's professional information\n\nAd Skipping Browser Extension for YouTube\n- Engineered Chrome extension using JavaScript and Chrome Extensions API\n- Published to Chrome Web Store with over 6000+ impressions and 21 active users\n- Features 15× ad speed-up and playback controls\n\nBootcamp Projects:\n- Physical Therapy Exercise Injury Prevention App: Ruby/PostgreSQL with charts and responsive design\n- Dungeons and Dragons Character Builder: React with authentication and randomization\n- Podcast Recommending App: Spotify API integration with React Bootstrap\n\nWhat project would you like to learn more about?",
   contact:
     "You can connect with Lance through:\n\n- Email: LSUHEBERT@gmail.com\n- Phone: 281-703-1477\n- LinkedIn: linkedin.com/in/Lance-Hebert\n- GitHub: github.com/lancehebert\n- Website: www.lance-hebert.com\n\nHe's always excited to discuss new opportunities!",
+  fit:
+    "Lance has worked on both sides of healthcare technology, as a clinician and as the person setting up the systems:\n\n- Clinical: Doctor of Physical Therapy with five years of patient care, including home health\n- Systems: Configures workflows, clinical and operational forms, and payroll exports for home care agencies at AlayaCare\n- Requirements: Turns care delivery and operational needs into system requirements\n- Data: Validated migration data with SQL and JSON so reports matched source systems\n- Training: Creates training materials and documentation that support user adoption\n\nWould you like to hear about his experience, skills, or how to contact him?",
+  epic:
+    "I don't have any information about Lance working with Epic. His related experience includes configuring AlayaCare's home care platform, clinical documentation, requirements gathering, and data validation.\n\nFor specifics, it's best to ask Lance directly at LSUHEBERT@gmail.com.",
+  location:
+    "Lance is based in Minneapolis, MN, and works remotely for AlayaCare as a Senior Implementation Specialist.",
+  education:
+    "Lance's education and certifications:\n\n- Doctor of Physical Therapy, University of Texas Medical Branch (2012-2015)\n- Software Engineer Certification, Flatiron School (2021-2022)\n- Google Project Management Certificate (2025)",
+  clinical:
+    "Lance practiced physical therapy for five years before moving into software:\n\n- Assured Home Healthcare (2019-2020)\n- Signature Healthcare at Home (2018-2019)\n- Harvard Partners Health (2016-2018)\n- ATI Physical Therapy (2015-2016)\n\nMuch of that was in home health, including plans of care, clinical documentation, supervising physical therapist assistants, and working with physicians and other disciplines. He holds a Doctor of Physical Therapy from the University of Texas Medical Branch.",
+  interests:
+    "Outside of work, Lance enjoys:\n\n- Playing ice hockey\n- Computer gaming\n- Working out\n- AI and machine learning\n- Augmented reality\n- Health hacking\n- Web3 and blockchain",
+  resume:
+    "You can view Lance's resume here:\nhttps://www.lance-hebert.com/Lance-Hebert-Resume.pdf",
   default:
     "Hi! I'm ChadGPT, Lance's AI assistant. I can help you learn about his professional background! You can ask me about:\n\n- Experience & Work History\n- Technical Skills & Technologies\n- Projects & Portfolio\n- Contact Information\n- Education & Background\n- Interests & Passions (including gaming, fitness, and ice hockey)\n\nWhat would you like to know about Lance?",
   limitReached:
@@ -384,6 +401,28 @@ const FALLBACK_RESPONSES = {
   noInfo:
     "I don't have specific information about that topic in my knowledge base. I can help you with information about Lance's:\n\n- Experience & Work History\n- Technical Skills & Technologies\n- Projects & Portfolio\n- Contact Information\n- Education & Background\n- Interests & Passions (including gaming, fitness, and ice hockey)\n\nWhat would you like to know about Lance?",
 };
+
+// Checked in order, so more specific topics come first
+const ANSWER_TOPICS = [
+  ["epic", /\bepic\b/],
+  ["fit", /\b(analysts?|good fit|right fit|hire|hiring|qualified|strengths?)\b/],
+  ["contact", /\b(contact|e-?mail|phone|call|reach|connect|linkedin|github)\b/],
+  ["resume", /\b(resume|cv)\b/],
+  ["projects", /\b(projects?|portfolio|apps?|extension|built)\b/],
+  ["location", /\b(located|location|based|lives?|living|city|state|minneapolis|remote|remotely)\b/],
+  ["education", /\b(education|degrees?|school|college|university|stud(y|ied)|certifi\w*|boot ?camp|flatiron)\b/],
+  ["clinical", /\b(physical therap\w*|therapist|clinical|clinician|patients?|home health)\b/],
+  ["interests", /\b(interests?|hobby|hobbies|passions?|passionate|fun|free time|hockey|gam(es|ing))\b/],
+  ["skills", /\b(skills?|technolog(y|ies)|technical|tools?|languages?|frameworks?|sql|javascript|react|ruby|rails|apis?|contentful|accessibility)\b/],
+  ["experience", /\b(experience|work(s|ed|ing)?|jobs?|career|roles?|background|employ\w*|company|companies|alayacare|voglio)\b/],
+  ["default", /\b(hi|hello|hey|help|who are you|what can you)\b/],
+];
+
+function getBuiltInAnswer(message) {
+  const text = message.toLowerCase();
+  const topic = ANSWER_TOPICS.find(([, pattern]) => pattern.test(text));
+  return FALLBACK_RESPONSES[topic ? topic[0] : "noInfo"];
+}
 
 // Function to call OpenAI API
 async function callOpenAI(message) {
@@ -451,7 +490,11 @@ app.get("/health", (req, res) => {
     environment: process.env.NODE_ENV || "development",
     version: "1.0.0",
     services: {
-      openai: OPENAI_API_KEY ? "configured" : "not configured",
+      openai: !OPENAI_ENABLED
+        ? "disabled"
+        : OPENAI_API_KEY
+        ? "configured"
+        : "not configured",
       railway: "operational",
       usage: {
         daily: usageStats.dailyRequests,
@@ -503,7 +546,10 @@ app.post(
         usageStats.lifetimeSpend >= USAGE_LIMITS.LIFETIME_SPEND_LIMIT ||
         usageStats.openaiDisabled;
 
-      if (!useFallbackMode && OPENAI_API_KEY && canMakeOpenAIRequest()) {
+      if (!OPENAI_ENABLED) {
+        response = getBuiltInAnswer(message);
+        note = "Using fallback response (built-in answers only)";
+      } else if (!useFallbackMode && OPENAI_API_KEY && canMakeOpenAIRequest()) {
         // Use OpenAI by default until we hit the $4 limit
         try {
           const openaiResponse = await callOpenAI(message);
@@ -516,61 +562,13 @@ app.post(
 
           if (openaiError.message === "Usage limit reached") {
             // Use fallback responses when limits are hit
-            if (
-              lowerMessage.includes("experience") ||
-              (lowerMessage.includes("work") &&
-                !lowerMessage.includes("projects"))
-            ) {
-              response = FALLBACK_RESPONSES.experience;
-            } else if (
-              lowerMessage.includes("skills") ||
-              lowerMessage.includes("technologies")
-            ) {
-              response = FALLBACK_RESPONSES.skills;
-            } else if (
-              lowerMessage.includes("projects") ||
-              lowerMessage.includes("portfolio")
-            ) {
-              response = FALLBACK_RESPONSES.projects;
-            } else if (
-              lowerMessage.includes("contact") ||
-              lowerMessage.includes("email") ||
-              lowerMessage.includes("reach")
-            ) {
-              response = FALLBACK_RESPONSES.contact;
-            } else {
-              response = FALLBACK_RESPONSES.default;
-            }
+            response = getBuiltInAnswer(message);
             response +=
               "\n\nI'm currently at my usage limit, but I can still help with the information above! Feel free to ask specific questions about Lance's background.";
             note = "Using fallback response (usage limit reached)";
           } else {
             // Use fallback responses for other errors
-            if (
-              lowerMessage.includes("experience") ||
-              (lowerMessage.includes("work") &&
-                !lowerMessage.includes("projects"))
-            ) {
-              response = FALLBACK_RESPONSES.experience;
-            } else if (
-              lowerMessage.includes("skills") ||
-              lowerMessage.includes("technologies")
-            ) {
-              response = FALLBACK_RESPONSES.skills;
-            } else if (
-              lowerMessage.includes("projects") ||
-              lowerMessage.includes("portfolio")
-            ) {
-              response = FALLBACK_RESPONSES.projects;
-            } else if (
-              lowerMessage.includes("contact") ||
-              lowerMessage.includes("email") ||
-              lowerMessage.includes("reach")
-            ) {
-              response = FALLBACK_RESPONSES.contact;
-            } else {
-              response = FALLBACK_RESPONSES.default;
-            }
+            response = getBuiltInAnswer(message);
             response +=
               "\n\nI'm having trouble accessing my detailed response system, but I can still help with the information above!";
             note = "Using fallback response (OpenAI failed)";
@@ -591,31 +589,7 @@ app.post(
           lowerMessage.includes("comprehensive");
 
         // Use fallback responses based on message content
-        if (
-          lowerMessage.includes("experience") ||
-          (lowerMessage.includes("work") &&
-                !lowerMessage.includes("projects"))
-        ) {
-          response = FALLBACK_RESPONSES.experience;
-        } else if (
-          lowerMessage.includes("skills") ||
-          lowerMessage.includes("technologies")
-        ) {
-          response = FALLBACK_RESPONSES.skills;
-        } else if (
-          lowerMessage.includes("projects") ||
-          lowerMessage.includes("portfolio")
-        ) {
-          response = FALLBACK_RESPONSES.projects;
-        } else if (
-          lowerMessage.includes("contact") ||
-          lowerMessage.includes("email") ||
-          lowerMessage.includes("reach")
-        ) {
-          response = FALLBACK_RESPONSES.contact;
-        } else {
-          response = FALLBACK_RESPONSES.default;
-        }
+        response = getBuiltInAnswer(message);
 
         // Add follow-up question to encourage OpenAI usage only when needed
         if (!needsOpenAI) {

@@ -251,6 +251,7 @@ describe("OpenAI replies", () => {
 
   beforeEach(() => {
     process.env.OPENAI_API_KEY = "test-api-key";
+    process.env.ENABLE_OPENAI = "true";
     jest.isolateModules(() => {
       aiApp = require("./server");
     });
@@ -258,6 +259,7 @@ describe("OpenAI replies", () => {
 
   afterAll(() => {
     process.env.OPENAI_API_KEY = originalKey;
+    delete process.env.ENABLE_OPENAI;
   });
 
   test("returns the AI reply and tracks its real cost", async () => {
@@ -296,5 +298,48 @@ describe("OpenAI replies", () => {
       .send({ message: "What are his skills?" })
       .expect(200);
     expect(chat.body.note).toBe("Using fallback response (OpenAI failed)");
+  });
+});
+
+describe("Built-in answers", () => {
+  test("never contacts OpenAI unless it is turned on", async () => {
+    process.env.OPENAI_API_KEY = "test-api-key";
+    delete process.env.ENABLE_OPENAI;
+    let offApp;
+    jest.isolateModules(() => {
+      offApp = require("./server");
+    });
+    const openai = nock("https://api.openai.com")
+      .post("/v1/chat/completions")
+      .reply(200, {});
+
+    const chat = await request(offApp)
+      .post("/api/chat")
+      .send({ message: "Tell me more detail about his skills" })
+      .expect(200);
+
+    expect(openai.isDone()).toBe(false);
+    expect(chat.body.response).toContain("Lance Hebert has expertise in");
+    expect(chat.body.response).not.toMatch(/trouble|usage limit|investigate/);
+  });
+
+  test.each([
+    ["Where is Lance located?", "Minneapolis"],
+    ["Where does Lance work now?", "AlayaCare (Mar 2026-Present)"],
+    ["What degree does he have?", "University of Texas Medical Branch"],
+    ["Is he a good fit for a healthcare analyst role?", "both sides"],
+    ["Does Lance have Epic certification?", "don't have any information"],
+    ["Was he a physical therapist?", "five years"],
+    ["What are his hobbies?", "ice hockey"],
+    ["Can I see his resume?", "Lance-Hebert-Resume.pdf"],
+    ["Does he have experience with SQL?", "SQL"],
+    ["What's his email?", "You can connect with Lance"],
+    ["What is the capital of France?", "I don't have specific information"],
+  ])("%s", async (message, expected) => {
+    const chat = await request(app)
+      .post("/api/chat")
+      .send({ message })
+      .expect(200);
+    expect(chat.body.response).toContain(expected);
   });
 });
