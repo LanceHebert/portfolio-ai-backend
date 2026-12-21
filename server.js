@@ -25,14 +25,15 @@ const logger = winston.createLogger({
   ],
 });
 
-// Add console transport in development
-if (process.env.NODE_ENV !== "production") {
-  logger.add(
-    new winston.transports.Console({
-      format: winston.format.simple(),
-    })
-  );
-}
+// Also log to the console so errors show up in Railway's logs
+logger.add(
+  new winston.transports.Console({
+    format: winston.format.simple(),
+  })
+);
+
+// Railway sits in front of the app; trust it so rate limits apply per visitor
+app.set("trust proxy", 1);
 
 // Security middleware
 app.use(helmet());
